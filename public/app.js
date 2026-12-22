@@ -256,7 +256,8 @@ function topActionsHtml() {
   return `<button class="btn tiny ${ui.delay > 400 ? "on" : ""}" data-act="speed" data-delay="680">Watch</button>
         <button class="btn tiny ${ui.delay <= 400 ? "on" : ""}" data-act="speed" data-delay="200">Quick</button>
         <button class="btn tiny" data-act="rules">Rules</button>
-        <button class="btn tiny" data-act="again">New game</button>`;
+        <button class="btn tiny" data-act="again">New game</button>
+        <button class="btn tiny" data-act="leave">Leave table</button>`;
 }
 
 function gameHtml(state) {
@@ -939,10 +940,17 @@ app.addEventListener("click", (event) => {
     return;
   }
   if (act === "leave") {
-    leaveRoom();
+    if (online) {
+      online.conn?.send({ type: "leave" });
+      leaveRoom();
+    } else if (match) {
+      clearTimeout(timer);
+      token += 1;
+      match = null;
+    }
     render();
     refreshRooms();
-    refreshBoard();
+    setTimeout(refreshBoard, 250);
     return;
   }
   if (act === "room-seats") {

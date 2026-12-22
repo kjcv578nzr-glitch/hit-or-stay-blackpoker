@@ -228,6 +228,7 @@ export class Room extends DurableObject {
     if (msg.type === "settings") await this.settings(id, msg);
     else if (msg.type === "start") await this.start(id);
     else if (msg.type === "act") await this.act(ws, id, cleanAction(msg.action));
+    else if (msg.type === "leave") await this.leave(ws, id);
   }
 
   async webSocketClose(ws) {
@@ -373,6 +374,53 @@ export class Room extends DurableObject {
       return;
     }
     await this.changed(round);
+  }
+
+  async leave(ws, id) {
+    const room = this.room;
+    if (!room) return;
+    ws.serializeAttachment({ id: null });
+    if (room.status === "waiting") {
+      room.members = room.members.filter((member) => member.id !== id);
+      if (room.host === id) room.host = room.members[0]?.id ?? null;
+      if (this.connectedIds(ws).size === 0) room.idleSince = Date.now();
+      this.syncWaitDeadline();
+      await this.commit();
+      try { ws.close(1000, "Left"); } catch {}
+      return;
+    }
+    const seat = room.seatIds.indexOf(id);
+    if (seat >= 0 && room.match) {
+      const match = room.match;
+      const player = match.players[seat];
+      const round = match.round;
+      if (player.played && room.scoredRound !== match.round) {
+        await this.env.LEADERBOARD.getByName("global").recordRound([{
+          id,
+          name: player.name,
+          avatar: player.avatar,
+          delta: player.chips - player.chipsAtStart,
+        }]);
+      }
+      room.seatIds[seat] = null;
+      room.members = room.members.filter((member) => member.id !== id);
+      if (room.host === id) room.host = room.members[0]?.id ?? null;
+      if (match.phase !== "showdown" && match.phase !== "over" && player.inHand) {
+        if (match.turn === seat) {
+          apply(match, seat, timeoutAction(match, seat));
+        }
+        player.inHand = false;
+      }
+      player.eliminated = true;
+      player.lastAction = "Left table";
+      match.log.push({ round: match.round, msg: `${player.name} left the table with ${player.chips} chips.` });
+      if (this.connectedIds(ws).size === 0) room.idleSince = Date.now();
+      await this.changed(round);
+    } else {
+      if (this.connectedIds(ws).size === 0) room.idleSince = Date.now();
+      await this.commit();
+    }
+    try { ws.close(1000, "Left"); } catch {}
   }
 
   async drop(ws) {
