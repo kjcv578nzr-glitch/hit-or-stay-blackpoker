@@ -112,16 +112,6 @@ export default {
       if (result.error) return Response.json(result, { status: 400 });
       return Response.json(result, { headers: { "Cache-Control": "no-store" } });
     }
-    if (url.pathname === "/api/profile/round" && request.method === "POST") {
-      const body = await request.json().catch(() => ({}));
-      const id = cleanPlayerId(body.id);
-      if (!id) return Response.json({ error: "Missing player id." }, { status: 400 });
-      const delta = Math.max(-150, Math.min(150, Math.trunc(Number(body.delta) || 0)));
-      const lb = env.LEADERBOARD.getByName("global");
-      await lb.recordRound([{ id, name: body.name, avatar: body.avatar, delta }]);
-      const profile = await lb.syncProfile(id, body.name, body.avatar);
-      return Response.json(profile, { headers: { "Cache-Control": "no-store" } });
-    }
     if (url.pathname === "/api/rooms" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       for (let attempt = 0; attempt < 6; attempt += 1) {
