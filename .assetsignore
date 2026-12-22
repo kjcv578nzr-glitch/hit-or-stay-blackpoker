@@ -1,0 +1,11 @@
+package.json
+package-lock.json
+bun.lock
+bun.lockb
+wrangler.jsonc
+.assetsignore
+sim.js
+DEPLOY.md
+node_modules
+.git
+.wrangler
