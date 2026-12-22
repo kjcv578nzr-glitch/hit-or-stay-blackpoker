@@ -148,9 +148,9 @@ export function avatarMarkup(avatar) {
     <ellipse cx="64" cy="48" rx="5" ry="7" fill="${skin.shade}"/>
     <ellipse cx="40" cy="46" rx="22" ry="24" fill="${skin.fill}"/>
     ${hairFront(look.hair, color)}
+    ${look.accessory !== "cap" ? `<path d="M24 38 Q32 34 36 38" fill="none" stroke="${brows}" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M44 38 Q50 34 56 38" fill="none" stroke="${brows}" stroke-width="1.4" stroke-linecap="round"/>` : ""}
     ${cap}
-    <path d="M24 38 Q32 34 36 38" fill="none" stroke="${brows}" stroke-width="1.4" stroke-linecap="round"/>
-    <path d="M44 38 Q50 34 56 38" fill="none" stroke="${brows}" stroke-width="1.4" stroke-linecap="round"/>
     <path d="M40 44 V52" stroke="${skin.shade}" stroke-width="1.3" stroke-linecap="round"/>
     ${faceMarkup(look.eyes)}
     ${worn}
