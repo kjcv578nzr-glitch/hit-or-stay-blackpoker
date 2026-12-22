@@ -206,6 +206,13 @@ input[type="text"]:focus { border-color: var(--gold); }
 .hand-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-height: 44px; }
 .actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 .action-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.bet-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.bet-row input[type="range"] { width: 110px; accent-color: var(--gold); cursor: pointer; }
+.bet-row input[type="number"] {
+  width: 58px; padding: 6px 8px; border-radius: 10px; text-align: center;
+  background: #0c0a09; border: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.bet-row input[type="number"]:focus { outline: none; border-color: var(--gold); }
 .coach { max-width: 460px; margin: 8px 0 0; line-height: 1.4; }
 
 .card {
@@ -465,6 +472,9 @@ input[type="text"]:focus { border-color: var(--gold); }
   .actions { gap: 6px; }
   .action-row { gap: 6px; }
   .action-row .btn { padding: 8px 12px; font-size: 13px; flex: 1 1 auto; text-align: center; }
+  .bet-row { justify-content: flex-start; gap: 6px; }
+  .bet-row input[type="range"] { flex: 1 1 80px; width: auto; }
+  .bet-row .btn { padding: 7px 10px; font-size: 12px; }
 
   .panel { padding: 16px; border-radius: 16px; }
   .room-code { font-size: 40px; }

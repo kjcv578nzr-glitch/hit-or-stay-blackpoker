@@ -43,6 +43,7 @@ const ui = {
   board: null,
   boardError: "",
   profile: null,
+  bet: 1,
   busy: false,
 };
 
@@ -235,15 +236,20 @@ function actionsHtml(state) {
   }
   const info = bettingInfo(state, seat);
   const callLabel = info.toCall === 0 ? "Check" : `Call ${info.toCall}`;
-  const raises = [];
-  if (info.maxBump >= 1) raises.push(`<button class="btn" data-act="raise" data-amount="1">+1</button>`);
-  if (info.maxBump >= 5) raises.push(`<button class="btn" data-act="raise" data-amount="5">+5</button>`);
-  if (info.maxBump > 1) raises.push(`<button class="btn" data-act="raise" data-amount="${info.maxBump}">Max ${info.maxBump}</button>`);
+  const bet = Math.min(info.maxBump, Math.max(1, Math.floor(Number(ui.bet) || 1)));
+  ui.bet = bet;
+  const raiseBox = info.maxBump >= 1
+    ? `<div class="bet-row">
+        <input id="bet-range" type="range" min="1" max="${info.maxBump}" value="${bet}" aria-label="Raise amount" />
+        <input id="bet-amt" type="number" min="1" max="${info.maxBump}" value="${bet}" aria-label="Raise chips" />
+        <button class="btn" id="bet-go" data-act="raise-custom">${info.toCall === 0 ? "Bet" : "Raise"} +${bet}</button>
+        ${info.maxBump > 1 ? `<button class="btn tiny" data-act="raise" data-amount="${info.maxBump}">Max ${info.maxBump}</button>` : ""}
+      </div>`
+    : "";
   return `<div class="action-row">
       <button class="btn danger" data-act="fold">Fold</button>
       <button class="btn primary" data-act="call">${callLabel}</button>
-      ${raises.join("")}
-    </div><span class="coach">F fold · C ${info.toCall === 0 ? "check" : "call"} · R +1</span>${clock}`;
+    </div>${raiseBox}<span class="coach">F fold · C ${info.toCall === 0 ? "check" : "call"} · R +1</span>${clock}`;
 }
 
 function topActionsHtml() {
@@ -840,6 +846,17 @@ app.addEventListener("input", (event) => {
     ui.joinCode = cleanCode(event.target.value);
     if (event.target.value !== ui.joinCode) event.target.value = ui.joinCode;
   }
+  if (event.target.id === "bet-range" || event.target.id === "bet-amt") {
+    const max = Number(event.target.max) || 1;
+    const val = Math.min(max, Math.max(1, Math.floor(Number(event.target.value) || 1)));
+    ui.bet = val;
+    const range = app.querySelector("#bet-range");
+    const num = app.querySelector("#bet-amt");
+    const btn = app.querySelector("#bet-go");
+    if (range && range !== event.target) range.value = String(val);
+    if (num && num !== event.target) num.value = String(val);
+    if (btn) btn.textContent = btn.textContent.replace(/\+\d+/, `+${val}`);
+  }
 });
 
 app.addEventListener("keydown", (event) => {
@@ -976,6 +993,7 @@ app.addEventListener("click", (event) => {
   }
   if (act === "reveal") onAct({ type: "reveal", cardId: Number(target.dataset.id) });
   else if (act === "raise") onAct({ type: "raise", amount: Number(target.dataset.amount) });
+  else if (act === "raise-custom") onAct({ type: "raise", amount: ui.bet });
   else if (act === "call" || act === "fold" || act === "hit" || act === "stay" || act === "next") onAct({ type: act });
 });
 
