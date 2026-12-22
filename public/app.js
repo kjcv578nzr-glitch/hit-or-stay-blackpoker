@@ -499,7 +499,7 @@ function menuHtml() {
         <div class="choices" style="margin-top:16px">${counts}</div>
         <div class="choices">${stacks}</div>
         <div class="choices">
-          <button class="btn primary" data-act="start">Play against bots</button>
+          <button class="btn primary" data-act="start">Practise against bots</button>
           <button class="btn" data-act="create-room" data-public="0" ${ui.busy ? "disabled" : ""}>Create private room</button>
           <button class="btn" data-act="create-room" data-public="1" ${ui.busy ? "disabled" : ""}>Create public table</button>
         </div>
