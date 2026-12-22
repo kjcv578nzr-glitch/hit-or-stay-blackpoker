@@ -57,6 +57,16 @@ export async function resetInventory() {
   return data;
 }
 
+export async function recordLocalRound(name, avatar, delta) {
+  const response = await fetch("/api/profile/round", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: playerId(), name, avatar, delta }),
+  });
+  if (!response.ok) return null;
+  return response.json();
+}
+
 /**
  * Keeps one socket open to a room, re-sending hello after every reconnect.
  * `onEvent` gets { type: "state" | "error" | "status", ... }.

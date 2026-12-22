@@ -19,7 +19,7 @@ import {
   unseenCounts,
 } from "./engine.js";
 import { cardAttrs, plan, play, remember } from "./motion.js";
-import { cleanCode, createRoom, fetchLeaderboard, joinRoom, listRooms, playerId, resetInventory, syncProfile } from "./net.js";
+import { cleanCode, createRoom, fetchLeaderboard, joinRoom, listRooms, playerId, recordLocalRound, resetInventory, syncProfile } from "./net.js";
 
 const BOTS = ["Vesper", "Rook", "Nyx", "Calder"];
 const app = document.querySelector("#app");
@@ -48,6 +48,7 @@ const ui = {
 };
 
 let match = null;
+let scoredLocalRound = 0;
 let online = null;
 let token = 0;
 let timer = 0;
@@ -629,6 +630,18 @@ function render() {
 function pump() {
   render();
   if (!match) return;
+  if (match.phase === "showdown" && scoredLocalRound !== match.round) {
+    scoredLocalRound = match.round;
+    const you = match.players[0];
+    if (you?.played) {
+      const delta = you.chips - you.chipsAtStart;
+      if (delta !== 0) {
+        recordLocalRound(you.name, sanitizeAvatar(ui.avatar), delta).then((profile) => {
+          if (profile) ui.profile = profile;
+        }).catch(() => {});
+      }
+    }
+  }
   if (match.phase === "showdown" || match.phase === "over") return;
   const actor = match.players[match.turn];
   if (!actor || actor.isHuman) return;
@@ -661,6 +674,7 @@ function startMatch() {
   const name = cleanName();
   const names = [name, ...BOTS.slice(0, ui.count - 1)];
   match = createMatch({ names, stack: ui.stack });
+  scoredLocalRound = 0;
   match.you = 0;
   match.players.forEach((player, index) => {
     player.avatar = index === 0 ? sanitizeAvatar(ui.avatar) : plainAvatar();
