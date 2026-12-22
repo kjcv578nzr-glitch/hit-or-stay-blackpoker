@@ -30,6 +30,33 @@ export async function createRoom(options) {
   return data.code;
 }
 
+export async function fetchLeaderboard() {
+  const response = await fetch(`/api/leaderboard?id=${encodeURIComponent(playerId())}`, { cache: "no-store" });
+  if (!response.ok) throw new Error("Could not load leaderboard.");
+  return response.json();
+}
+
+export async function syncProfile(name, avatar) {
+  const response = await fetch("/api/profile/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: playerId(), name, avatar }),
+  });
+  if (!response.ok) throw new Error("Could not sync profile.");
+  return response.json();
+}
+
+export async function resetInventory() {
+  const response = await fetch("/api/profile/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: playerId() }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Could not reset chips.");
+  return data;
+}
+
 /**
  * Keeps one socket open to a room, re-sending hello after every reconnect.
  * `onEvent` gets { type: "state" | "error" | "status", ... }.

@@ -19,7 +19,7 @@ import {
   unseenCounts,
 } from "./engine.js";
 import { cardAttrs, plan, play, remember } from "./motion.js";
-import { cleanCode, createRoom, joinRoom, listRooms, playerId } from "./net.js";
+import { cleanCode, createRoom, fetchLeaderboard, joinRoom, listRooms, playerId, resetInventory, syncProfile } from "./net.js";
 
 const BOTS = ["Vesper", "Rook", "Nyx", "Calder"];
 const app = document.querySelector("#app");
@@ -40,6 +40,9 @@ const ui = {
   notice: "",
   rooms: null,
   roomsError: "",
+  board: null,
+  boardError: "",
+  profile: null,
   busy: false,
 };
 
@@ -370,9 +373,12 @@ function rulesHtml() {
 }
 
 function slotRow(slot) {
+  const unlocks = new Set(ui.profile?.unlocks ?? []);
   const buttons = CATALOG[slot].map((item) => {
+    const locked = Boolean(item.reward && !unlocks.has(item.id));
     const on = ui.avatar[slot] === item.id ? "on" : "";
-    return `<button class="btn tiny ${on}" data-act="look-slot" data-slot="${slot}" data-id="${item.id}">${esc(item.label)}</button>`;
+    const text = locked ? `${item.label} (${item.reward})` : item.label;
+    return `<button class="btn tiny ${on}" data-act="look-slot" data-slot="${slot}" data-id="${item.id}" ${locked ? "disabled" : ""}>${esc(text)}</button>`;
   }).join("");
   const label = { skin: "Skin", hair: "Hair", hairColor: "Hair color", eyes: "Eyes", shirt: "Shirt", accessory: "Item" }[slot];
   return `<div class="slot"><span>${label}</span><div class="choices">${buttons}</div></div>`;
@@ -408,6 +414,59 @@ function roomListHtml() {
     </div>`).join("");
 }
 
+function formatWeekLeft(endsAt) {
+  const ms = Math.max(0, endsAt - Date.now());
+  const days = Math.floor(ms / 86_400_000);
+  const hours = Math.floor((ms % 86_400_000) / 3_600_000);
+  if (days > 0) return `${days}d ${hours}h`;
+  const mins = Math.floor((ms % 3_600_000) / 60_000);
+  return `${hours}h ${mins}m`;
+}
+
+function rewardLabel(item) {
+  return {
+    "crown-gold": "Gold Crown",
+    "crown-silver": "Silver Crown",
+    "crown-bronze": "Bronze Crown",
+    "crown-diamond": "Diamond Crown",
+    "crown-emerald": "Emerald Crown",
+  }[item] || "";
+}
+
+function profileHtml() {
+  const p = ui.profile;
+  if (!p) return "";
+  const debt = p.resets > 0 ? ` · ${p.resets} reset${p.resets > 1 ? "s" : ""} (−${p.resets * 30})` : "";
+  const resetBtn = p.inventory <= 0
+    ? `<button class="btn tiny primary" data-act="reset-chips">Reset chips (+30)</button>`
+    : "";
+  return `<div class="profile-bar">
+    <div class="profile-stats">
+      <span>Inventory: <b>${p.inventory}</b> chips</span>
+      <span>Weekly score: <b>${p.score}</b>${debt}</span>
+      <span>Rank: <b>#${p.rank}</b></span>
+    </div>
+    ${resetBtn}
+  </div>`;
+}
+
+function leaderboardHtml() {
+  if (ui.boardError) return `<p class="coach">${esc(ui.boardError)}</p>`;
+  if (!ui.board) return `<p class="coach">Loading weekly leaderboard…</p>`;
+  if (ui.board.top.length === 0) return `<p class="coach">No players ranked yet this week. Play a round to claim #1.</p>`;
+  return ui.board.top.map((entry) => {
+    const badge = entry.reward ? `<span class="crown-badge ${entry.reward}">${esc(rewardLabel(entry.reward))}</span>` : "";
+    const resets = entry.resets > 0 ? ` · ${entry.resets} reset${entry.resets > 1 ? "s" : ""}` : "";
+    return `<div class="lb-row ${entry.you ? "you" : ""}">
+      <span class="lb-rank">#${entry.rank}</span>
+      <span class="avatar">${avatarMarkup(entry.avatar)}</span>
+      <span class="room-info"><b>${esc(entry.name)}${entry.you ? " (you)" : ""}</b><small>Inventory: ${entry.inventory}${resets}</small></span>
+      ${badge}
+      <span class="lb-score">${entry.score}</span>
+    </div>`;
+  }).join("");
+}
+
 function noticeHtml() {
   return ui.notice ? `<div class="notice" role="status">${esc(ui.notice)}</div>` : "";
 }
@@ -440,9 +499,21 @@ function menuHtml() {
         <p class="fine">Rooms use the player count and chips above. Seats nobody takes are filled with bots when the host starts.</p>
       </section>
       <section class="panel">
-        <h2>Your look</h2>
-        <p class="lede">Everyone starts plain. Build a look, or pick one of four generated portraits. Items sit on top of the base, so the same face can wear something new later.</p>
+        <h2>Your profile &amp; look</h2>
+        ${profileHtml()}
+        <p class="lede">Everyone starts plain with 30 chips. Weekly top 10 unlock crown items for your avatar.</p>
         ${studioHtml()}
+      </section>
+      <section class="panel wide">
+        <div class="list-head">
+          <h2>Weekly leaderboard</h2>
+          <div class="choices" style="margin:0">
+            ${ui.board ? `<span class="meta">Resets in ${esc(formatWeekLeft(ui.board.endsAt))}</span>` : ""}
+            <button class="btn tiny" data-act="refresh-board">Refresh</button>
+          </div>
+        </div>
+        <p class="fine" style="margin:4px 0 12px">Rewards at week end: 1st Gold · 2nd Silver · 3rd Bronze · 4th–7th Diamond · 8th–10th Emerald Crown.</p>
+        <div id="lb-list" class="lb-list">${leaderboardHtml()}</div>
       </section>
       <section class="panel wide">
         <h2>Play online</h2>
@@ -695,6 +766,27 @@ async function refreshRooms() {
   if (list && !online && !match) list.innerHTML = roomListHtml();
 }
 
+async function refreshBoard() {
+  if (online || match) return;
+  try {
+    const data = await fetchLeaderboard();
+    ui.board = data;
+    ui.boardError = "";
+    if (data.me) ui.profile = data.me;
+  } catch {
+    ui.boardError = "Could not load the weekly leaderboard.";
+  }
+  if (!online && !match) render();
+}
+
+async function syncMe() {
+  try {
+    ui.profile = await syncProfile(cleanName(), sanitizeAvatar(ui.avatar));
+  } catch {
+    // Offline or static preview
+  }
+}
+
 async function newRoom(isPublic) {
   if (ui.busy) return;
   cleanName();
@@ -736,6 +828,7 @@ function copyInvite() {
 
 function lookChanged() {
   saveAvatar();
+  syncMe();
   if (online?.room?.status === "waiting") online.conn.send({ type: "hello", id: playerId(), ...helloPayload() });
   render();
 }
@@ -826,6 +919,21 @@ app.addEventListener("click", (event) => {
     refreshRooms();
     return;
   }
+  if (act === "refresh-board") {
+    refreshBoard();
+    return;
+  }
+  if (act === "reset-chips") {
+    resetInventory().then(
+      (profile) => {
+        ui.profile = profile;
+        toast("Inventory reset to 30 chips.");
+        refreshBoard();
+      },
+      (error) => toast(error.message),
+    );
+    return;
+  }
   if (act === "copy-link") {
     copyInvite();
     return;
@@ -834,6 +942,7 @@ app.addEventListener("click", (event) => {
     leaveRoom();
     render();
     refreshRooms();
+    refreshBoard();
     return;
   }
   if (act === "room-seats") {
@@ -910,8 +1019,11 @@ ui.lookMode = sameAvatar(ui.avatar, plainAvatar()) ? "plain" : "custom";
 ui.name = localStorage.getItem(NAME_KEY) || ui.name;
 
 const invited = cleanCode(new URLSearchParams(location.search).get("room"));
-if (invited.length === 5) enterRoom(invited);
-else {
+if (invited.length === 5) {
+  syncMe();
+  enterRoom(invited);
+} else {
   render();
   refreshRooms();
+  syncMe().then(refreshBoard);
 }

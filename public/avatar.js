@@ -39,6 +39,11 @@ export const CATALOG = {
     { id: "glasses", label: "Glasses" },
     { id: "hoops", label: "Hoops" },
     { id: "cap", label: "Cap" },
+    { id: "crown-gold", label: "Gold Crown", reward: "1st" },
+    { id: "crown-silver", label: "Silver Crown", reward: "2nd" },
+    { id: "crown-bronze", label: "Bronze Crown", reward: "3rd" },
+    { id: "crown-diamond", label: "Diamond Crown", reward: "4th–7th" },
+    { id: "crown-emerald", label: "Emerald Crown", reward: "8th–10th" },
   ],
 };
 
@@ -81,7 +86,7 @@ export function randomAvatar(rng = Math.random) {
     hairColor: pick(CATALOG.hairColor, rng),
     eyes: pick(CATALOG.eyes, rng),
     shirt: pick(CATALOG.shirt, rng),
-    accessory: pick(CATALOG.accessory, rng),
+    accessory: pick(CATALOG.accessory.filter((item) => !item.reward), rng),
   });
 }
 
@@ -128,6 +133,17 @@ function accessoryMarkup(id) {
   }
   if (id === "cap") {
     return `<path d="M16 40 C18 22 62 22 64 40 C52 32 28 32 16 40Z" fill="#1c1917"/><path d="M12 40 H68" stroke="#1c1917" stroke-width="4" stroke-linecap="round"/><path d="M18 40 H52" stroke="#e0c48a" stroke-width="1.4" stroke-linecap="round"/>`;
+  }
+  const crowns = {
+    "crown-gold": { fill: "#f0c659", rim: "#a9771f", gem: "#fff3c4" },
+    "crown-silver": { fill: "#dfe6ee", rim: "#8694a6", gem: "#ffffff" },
+    "crown-bronze": { fill: "#d48f5c", rim: "#8c4e24", gem: "#f6d4b3" },
+    "crown-diamond": { fill: "#b9ebff", rim: "#4fa3d1", gem: "#ffffff" },
+    "crown-emerald": { fill: "#4ad689", rim: "#187042", gem: "#c8ffdf" },
+  };
+  if (crowns[id]) {
+    const { fill, rim, gem } = crowns[id];
+    return `<g><path d="M22 28 L25 14 L34 21 L40 11 L46 21 L55 14 L58 28 Z" fill="${fill}" stroke="${rim}" stroke-width="1.3" stroke-linejoin="round"/><rect x="22" y="26" width="36" height="4.5" rx="2" fill="${fill}" stroke="${rim}" stroke-width="1.2"/><circle cx="40" cy="23.5" r="2.2" fill="${gem}"/><circle cx="29.5" cy="24.5" r="1.4" fill="${gem}"/><circle cx="50.5" cy="24.5" r="1.4" fill="${gem}"/></g>`;
   }
   return "";
 }

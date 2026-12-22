@@ -14,6 +14,27 @@ const SHOWDOWN_MS = 7_000;
 const WAIT_MS = 10 * 60_000;
 const IDLE_MS = 10 * 60_000;
 const LOBBY_TTL_MS = 30 * 60_000;
+const START_CHIPS = 30;
+
+function weekInfo(now = Date.now()) {
+  const d = new Date(now);
+  const day = (d.getUTCDay() + 6) % 7;
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day);
+  return { id: new Date(start).toISOString().slice(0, 10), start, endsAt: start + 7 * 86_400_000 };
+}
+
+function crownForRank(rank) {
+  if (rank === 1) return "crown-gold";
+  if (rank === 2) return "crown-silver";
+  if (rank === 3) return "crown-bronze";
+  if (rank >= 4 && rank <= 7) return "crown-diamond";
+  if (rank >= 8 && rank <= 10) return "crown-emerald";
+  return null;
+}
+
+function cleanPlayerId(value) {
+  return typeof value === "string" && /^[\w-]{8,64}$/.test(value) ? value : null;
+}
 
 function rng() {
   return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -70,6 +91,26 @@ export default {
     if (url.pathname === "/api/rooms" && request.method === "GET") {
       const rooms = await env.LOBBY.getByName("lobby").list();
       return Response.json({ rooms }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/api/leaderboard" && request.method === "GET") {
+      const id = cleanPlayerId(url.searchParams.get("id"));
+      const data = await env.LEADERBOARD.getByName("global").board(id);
+      return Response.json(data, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/api/profile/sync" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const id = cleanPlayerId(body.id);
+      if (!id) return Response.json({ error: "Missing player id." }, { status: 400 });
+      const profile = await env.LEADERBOARD.getByName("global").syncProfile(id, body.name, body.avatar);
+      return Response.json(profile, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/api/profile/reset" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const id = cleanPlayerId(body.id);
+      if (!id) return Response.json({ error: "Missing player id." }, { status: 400 });
+      const result = await env.LEADERBOARD.getByName("global").resetChips(id);
+      if (result.error) return Response.json(result, { status: 400 });
+      return Response.json(result, { headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/api/rooms" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
@@ -311,6 +352,7 @@ export class Room extends DurableObject {
     });
     room.seatIds = [...room.members.map((member) => member.id), ...bots.map(() => null)];
     room.matchId += 1;
+    room.scoredRound = 0;
     room.match = match;
     room.status = "playing";
     startRound(match);
@@ -367,6 +409,20 @@ export class Room extends DurableObject {
   async changed(previousRound) {
     const room = this.room;
     const match = room.match;
+    if (match.phase === "showdown" && room.scoredRound !== match.round) {
+      room.scoredRound = match.round;
+      const entries = match.players
+        .filter((player) => player.played && room.seatIds[player.seat])
+        .map((player) => ({
+          id: room.seatIds[player.seat],
+          name: player.name,
+          avatar: player.avatar,
+          delta: player.chips - player.chipsAtStart,
+        }));
+      if (entries.length) {
+        await this.env.LEADERBOARD.getByName("global").recordRound(entries);
+      }
+    }
     if (match.phase === "over") {
       room.status = "over";
       room.deadline = 0;
@@ -519,5 +575,196 @@ export class Room extends DurableObject {
   fail(ws, message) {
     this.send(ws, { type: "error", fatal: true, message });
     ws.close(4000, "Rejected");
+  }
+}
+
+/**
+ * Weekly chip leaderboard, player inventory, reset tracking, and crown reward unlocks.
+ */
+export class Leaderboard extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS players (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          avatar TEXT NOT NULL,
+          inventory INTEGER NOT NULL,
+          score INTEGER NOT NULL,
+          resets INTEGER NOT NULL,
+          week TEXT NOT NULL,
+          updated INTEGER NOT NULL
+        )
+      `);
+      ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS unlocks (
+          player_id TEXT NOT NULL,
+          item TEXT NOT NULL,
+          week TEXT NOT NULL,
+          PRIMARY KEY (player_id, item)
+        )
+      `);
+    });
+  }
+
+  ensureWeek() {
+    const current = weekInfo();
+    const row = this.ctx.storage.sql.exec("SELECT value FROM meta WHERE key = 'week'").toArray()[0];
+    if (!row) {
+      this.ctx.storage.sql.exec("INSERT INTO meta (key, value) VALUES ('week', ?)", current.id);
+      return current;
+    }
+    if (row.value !== current.id) {
+      const prevWeek = row.value;
+      const top = this.ctx.storage.sql
+        .exec("SELECT id FROM players WHERE week = ? ORDER BY score DESC, inventory DESC, updated ASC LIMIT 10", prevWeek)
+        .toArray();
+      top.forEach((entry, index) => {
+        const crown = crownForRank(index + 1);
+        if (crown) {
+          this.ctx.storage.sql.exec(
+            "INSERT OR IGNORE INTO unlocks (player_id, item, week) VALUES (?, ?, ?)",
+            entry.id,
+            crown,
+            prevWeek,
+          );
+        }
+      });
+      this.ctx.storage.sql.exec(
+        "UPDATE players SET inventory = ?, score = ?, resets = 0, week = ?",
+        START_CHIPS,
+        START_CHIPS,
+        current.id,
+      );
+      this.ctx.storage.sql.exec("UPDATE meta SET value = ? WHERE key = 'week'", current.id);
+    }
+    return current;
+  }
+
+  unlocksFor(id) {
+    return this.ctx.storage.sql
+      .exec("SELECT item FROM unlocks WHERE player_id = ?", id)
+      .toArray()
+      .map((row) => row.item);
+  }
+
+  ensurePlayer(id, name, avatar, weekId) {
+    const existing = this.ctx.storage.sql.exec("SELECT * FROM players WHERE id = ?", id).toArray()[0];
+    const now = Date.now();
+    if (!existing) {
+      const safeName = cleanName(name);
+      const safeAvatar = JSON.stringify(sanitizeAvatar(avatar));
+      this.ctx.storage.sql.exec(
+        "INSERT INTO players (id, name, avatar, inventory, score, resets, week, updated) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+        id,
+        safeName,
+        safeAvatar,
+        START_CHIPS,
+        START_CHIPS,
+        weekId,
+        now,
+      );
+      return { id, name: safeName, avatar: safeAvatar, inventory: START_CHIPS, score: START_CHIPS, resets: 0, week: weekId, updated: now };
+    }
+    return existing;
+  }
+
+  syncProfile(id, name, avatar) {
+    const current = this.ensureWeek();
+    this.ensurePlayer(id, name, avatar, current.id);
+    const safeName = cleanName(name);
+    const safeAvatar = JSON.stringify(sanitizeAvatar(avatar));
+    this.ctx.storage.sql.exec(
+      "UPDATE players SET name = ?, avatar = ?, updated = ? WHERE id = ?",
+      safeName,
+      safeAvatar,
+      Date.now(),
+      id,
+    );
+    return this.profileFor(id, current);
+  }
+
+  recordRound(entries) {
+    const current = this.ensureWeek();
+    const now = Date.now();
+    for (const entry of entries) {
+      const id = cleanPlayerId(entry.id);
+      if (!id) continue;
+      const row = this.ensurePlayer(id, entry.name, entry.avatar, current.id);
+      const delta = Math.trunc(Number(entry.delta) || 0);
+      const inventory = Math.max(0, row.inventory + delta);
+      const score = row.score + delta;
+      this.ctx.storage.sql.exec(
+        "UPDATE players SET name = ?, avatar = ?, inventory = ?, score = ?, updated = ? WHERE id = ?",
+        cleanName(entry.name),
+        JSON.stringify(sanitizeAvatar(entry.avatar)),
+        inventory,
+        score,
+        now,
+        id,
+      );
+    }
+  }
+
+  resetChips(id) {
+    const current = this.ensureWeek();
+    const row = this.ensurePlayer(id, "Guest", null, current.id);
+    if (row.inventory > 0) {
+      return { error: "You can only reset when you are out of chips." };
+    }
+    this.ctx.storage.sql.exec(
+      "UPDATE players SET inventory = ?, resets = resets + 1, updated = ? WHERE id = ?",
+      START_CHIPS,
+      Date.now(),
+      id,
+    );
+    return this.profileFor(id, current);
+  }
+
+  profileFor(id, current) {
+    const row = this.ctx.storage.sql.exec("SELECT * FROM players WHERE id = ?", id).toArray()[0];
+    if (!row) return null;
+    const ahead = this.ctx.storage.sql
+      .exec(
+        "SELECT COUNT(*) AS n FROM players WHERE week = ? AND (score > ? OR (score = ? AND inventory > ?) OR (score = ? AND inventory = ? AND updated < ?))",
+        current.id,
+        row.score,
+        row.score,
+        row.inventory,
+        row.score,
+        row.inventory,
+        row.updated,
+      )
+      .toArray()[0]?.n ?? 0;
+    return {
+      id: row.id,
+      name: row.name,
+      inventory: row.inventory,
+      score: row.score,
+      resets: row.resets,
+      rank: ahead + 1,
+      unlocks: this.unlocksFor(id),
+    };
+  }
+
+  board(id) {
+    const current = this.ensureWeek();
+    const rows = this.ctx.storage.sql
+      .exec("SELECT id, name, avatar, inventory, score, resets FROM players WHERE week = ? ORDER BY score DESC, inventory DESC, updated ASC LIMIT 20", current.id)
+      .toArray();
+    const top = rows.map((row, index) => ({
+      rank: index + 1,
+      name: row.name,
+      avatar: JSON.parse(row.avatar),
+      inventory: row.inventory,
+      score: row.score,
+      resets: row.resets,
+      reward: crownForRank(index + 1),
+      you: Boolean(id && row.id === id),
+    }));
+    const me = id ? this.profileFor(id, current) : null;
+    return { week: current.id, endsAt: current.endsAt, top, me };
   }
 }

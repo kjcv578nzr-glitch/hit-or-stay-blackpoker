@@ -360,6 +360,31 @@ input[type="text"]:focus { border-color: var(--gold); }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+.profile-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; margin: 0 0 14px; border-radius: 14px;
+  background: #0f0c0a; border: 1px solid rgba(224, 196, 138, 0.25);
+}
+.profile-stats { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--cream-dim); font-variant-numeric: tabular-nums; }
+.profile-stats b { color: var(--cream); font-weight: 600; }
+.lb-list { display: flex; flex-direction: column; gap: 8px; }
+.lb-row {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+  border: 1px solid rgba(224, 196, 138, 0.16); border-radius: 14px; background: #0f0c0a;
+}
+.lb-row.you { border-color: var(--gold); background: rgba(224, 196, 138, 0.08); }
+.lb-rank { width: 32px; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; text-align: center; }
+.lb-score { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--cream); font-variant-numeric: tabular-nums; }
+.crown-badge {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.05em; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid rgba(224, 196, 138, 0.35); white-space: nowrap;
+}
+.crown-badge.crown-gold { color: #f6d575; border-color: rgba(240, 198, 89, 0.65); background: rgba(240, 198, 89, 0.12); }
+.crown-badge.crown-silver { color: #e5ebf2; border-color: rgba(223, 230, 238, 0.55); background: rgba(223, 230, 238, 0.1); }
+.crown-badge.crown-bronze { color: #e2a475; border-color: rgba(212, 143, 92, 0.55); background: rgba(212, 143, 92, 0.1); }
+.crown-badge.crown-diamond { color: #c7f0ff; border-color: rgba(185, 235, 255, 0.6); background: rgba(185, 235, 255, 0.1); }
+.crown-badge.crown-emerald { color: #6ce8a5; border-color: rgba(74, 214, 137, 0.6); background: rgba(74, 214, 137, 0.1); }
+
 @media (prefers-reduced-motion: reduce) {
   .seat.turn, .seat.turn .avatar, .seat.winner, .dock.turn, .dock.winner, .thinking i { animation: none; }
 }
