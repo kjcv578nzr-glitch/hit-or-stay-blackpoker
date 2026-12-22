@@ -79,9 +79,15 @@ function secondsLeft(at) {
   return Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }
 
+function formatClock(at) {
+  const s = secondsLeft(at);
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function countdownHtml() {
   if (!online?.deadlineAt) return "";
-  return `<span class="countdown" data-deadline="${online.deadlineAt}">${secondsLeft(online.deadlineAt)}s</span>`;
+  return `<span class="countdown" data-deadline="${online.deadlineAt}">${formatClock(online.deadlineAt)}</span>`;
 }
 
 function cardHtml(card, { mine = false, interactive = false } = {}) {
@@ -500,6 +506,9 @@ function roomHtml() {
       </div>
       <button class="btn primary" data-act="room-start">${bots ? `Start with ${bots} bot${bots > 1 ? "s" : ""}` : "Start the game"}</button>`
     : `<p class="coach">Waiting for ${esc(hostName)} to start. ${room.stack} chips, ${room.seats} seats.</p>`;
+  const waitNote = room.public && online.deadlineAt
+    ? ` Bots fill empty seats in ${countdownHtml()} if no one joins.`
+    : "";
   return `${header}
     ${connectionHtml()}
     ${noticeHtml()}
@@ -507,7 +516,7 @@ function roomHtml() {
       <section class="panel">
         <span class="field">Room code</span>
         <div class="room-code">${esc(room.code)}</div>
-        <p class="lede">${room.public ? "Listed in the lobby, so anyone can join." : "Invite only. Share the code or the link."}</p>
+        <p class="lede">${room.public ? "Listed in the lobby, so anyone can join." : "Invite only. Share the code or the link."}${waitNote}</p>
         <div class="choices"><button class="btn tiny" data-act="copy-link">Copy invite link</button></div>
         <div class="room-seats">${seats.join("")}</div>
         ${controls}
@@ -878,7 +887,7 @@ document.addEventListener("keydown", (event) => {
 
 setInterval(() => {
   for (const el of document.querySelectorAll("[data-deadline]")) {
-    el.textContent = `${secondsLeft(Number(el.dataset.deadline))}s`;
+    el.textContent = formatClock(Number(el.dataset.deadline));
   }
 }, 250);
 

@@ -11,6 +11,7 @@ const AWAY_TURN_MS = 8_000;
 const BOT_MS = 1_100;
 const NEW_ROUND_MS = 1_600;
 const SHOWDOWN_MS = 7_000;
+const WAIT_MS = 10 * 60_000;
 const IDLE_MS = 10 * 60_000;
 const LOBBY_TTL_MS = 30 * 60_000;
 
@@ -210,6 +211,16 @@ export class Room extends DurableObject {
       await this.ctx.storage.setAlarm(room.idleSince + IDLE_MS);
       return;
     }
+    if (room.status === "waiting") {
+      if (!room.public || !room.deadline) return;
+      if (now < room.deadline - 50) {
+        await this.ctx.storage.setAlarm(room.deadline);
+        return;
+      }
+      const host = this.hostId();
+      if (host) await this.start(host);
+      return;
+    }
     if (room.status !== "playing" || !room.match) return;
     if (now < room.deadline - 50) {
       await this.ctx.storage.setAlarm(room.deadline);
@@ -266,6 +277,7 @@ export class Room extends DurableObject {
     if (room.status === "playing" && room.match && this.isHumanTurn(id)) {
       room.deadline = Math.max(room.deadline, Date.now() + AWAY_TURN_MS);
     }
+    this.syncWaitDeadline();
     await this.commit();
   }
 
@@ -275,6 +287,7 @@ export class Room extends DurableObject {
     if (msg.seats !== undefined) room.seats = Math.max(room.members.length, cleanSeats(msg.seats));
     if (msg.stack !== undefined) room.stack = cleanStack(msg.stack);
     if (msg.public !== undefined) room.public = Boolean(msg.public);
+    this.syncWaitDeadline();
     await this.commit();
   }
 
@@ -336,7 +349,18 @@ export class Room extends DurableObject {
     if (room.status === "playing" && this.isHumanTurn(id)) {
       room.deadline = Math.min(room.deadline, Date.now() + AWAY_TURN_MS);
     }
+    this.syncWaitDeadline();
     await this.commit();
+  }
+
+  syncWaitDeadline() {
+    const room = this.room;
+    if (room.status !== "waiting") return;
+    if (room.public && room.members.length === 1) {
+      if (!room.deadline) room.deadline = Date.now() + WAIT_MS;
+    } else {
+      room.deadline = 0;
+    }
   }
 
   /** After the match moves: set the next deadline, then persist and push. */
@@ -376,7 +400,7 @@ export class Room extends DurableObject {
     const room = this.room;
     if (this.connectedIds().size === 0) {
       await this.ctx.storage.setAlarm(room.idleSince + IDLE_MS);
-    } else if (room.status === "playing" && room.deadline) {
+    } else if ((room.status === "playing" || room.status === "waiting") && room.deadline) {
       await this.ctx.storage.setAlarm(room.deadline);
     } else {
       await this.ctx.storage.deleteAlarm();
