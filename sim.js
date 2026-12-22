@@ -1,5 +1,5 @@
-import { createMatch, startRound, apply, pickWinners, distribute, anteFor } from "./engine.js";
-import { decide } from "./ai.js";
+import { createMatch, startRound, apply, pickWinners, distribute, anteFor } from "./public/engine.js";
+import { decide } from "./public/ai.js";
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);

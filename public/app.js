@@ -19,11 +19,13 @@ import {
   unseenCounts,
 } from "./engine.js";
 import { cardAttrs, plan, play, remember } from "./motion.js";
+import { cleanCode, createRoom, joinRoom, listRooms, playerId } from "./net.js";
 
 const BOTS = ["Vesper", "Rook", "Nyx", "Calder"];
 const app = document.querySelector("#app");
 
 const LOOK_KEY = "blackpoker-avatar";
+const NAME_KEY = "blackpoker-name";
 
 const ui = {
   name: "You",
@@ -34,9 +36,15 @@ const ui = {
   avatar: plainAvatar(),
   lookMode: "plain",
   gallery: [],
+  joinCode: "",
+  notice: "",
+  rooms: null,
+  roomsError: "",
+  busy: false,
 };
 
 let match = null;
+let online = null;
 let token = 0;
 let timer = 0;
 let fx = plan(null, 1);
@@ -51,11 +59,29 @@ function esc(value) {
   }[ch]));
 }
 
+/** The match being drawn: the server's view of it when online, the local match otherwise. */
+function current() {
+  return online ? online.view : match;
+}
+
+function me(state) {
+  return state.you ?? 0;
+}
+
 function sumClass(sum, limit) {
   if (sum > limit) return "bad";
   if (sum === limit) return "perfect";
   if (limit - sum <= 2) return "close";
   return "";
+}
+
+function secondsLeft(at) {
+  return Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+function countdownHtml() {
+  if (!online?.deadlineAt) return "";
+  return `<span class="countdown" data-deadline="${online.deadlineAt}">${secondsLeft(online.deadlineAt)}s</span>`;
 }
 
 function cardHtml(card, { mine = false, interactive = false } = {}) {
@@ -72,12 +98,12 @@ function cardHtml(card, { mine = false, interactive = false } = {}) {
 }
 
 function coach(state) {
-  const you = state.players[0];
+  const you = state.players[me(state)];
   if (state.phase === "over") return `${state.champion} holds every chip.`;
   if (state.phase === "showdown") return "Closest total at or under the limit wins. A tied total goes to the longer hand.";
   if (you.eliminated) return "You are out. The table plays on until one stack remains.";
   const actor = state.players[state.turn];
-  if (!actor?.isHuman) {
+  if (actor && actor.seat !== me(state)) {
     if (state.phase === "reveal") return `${actor.name} is choosing a card to reveal.`;
     if (state.phase === "hit") return `${actor.name} is deciding whether to hit.`;
     return `${actor.name} is acting on the bet.`;
@@ -106,6 +132,7 @@ function seatHtml(player, state) {
   const winBadge = winner
     ? `<span class="win-badge">${state.result.seats.length > 1 ? "Split Pot" : "Winner"}</span>`
     : "";
+  const tag = player.away ? `<span class="seat-tag away">Away</span>` : online && player.bot ? `<span class="seat-tag">Bot</span>` : "";
   let cards = "";
   if (!player.eliminated && player.cards.length) {
     const openCards = player.cards.filter((card) => card.faceUp);
@@ -130,11 +157,12 @@ function seatHtml(player, state) {
   } else if (holes === player.cards.length) line = `${holes} hidden`;
   else line = `Showing ${openSum}${holes ? ` · ${holes} hidden` : ""}`;
   const bust = state.phase === "showdown" && player.inHand && handSum(player.cards) > state.limit;
+  const clock = acting && online && !player.bot ? ` ${countdownHtml()}` : "";
   const status = acting
-    ? `<span class="thinking">Thinking<i></i><i></i><i></i></span>`
+    ? `<span class="thinking">Thinking<i></i><i></i><i></i></span>${clock}`
     : esc(player.lastAction || "");
   return `<article class="${cls}" data-seat="${player.seat}"${bust ? " data-bust" : ""}>
-    <div class="seat-top"><span class="who"><span class="avatar">${avatarMarkup(player.avatar)}</span><span class="name">${esc(player.name)}</span></span><span class="chips" data-chips-seat="${player.seat}">Chips: <b>${player.chips}</b></span></div>
+    <div class="seat-top"><span class="who"><span class="avatar">${avatarMarkup(player.avatar)}</span><span class="name">${esc(player.name)}</span>${tag}</span><span class="chips" data-chips-seat="${player.seat}">Chips: <b>${player.chips}</b></span></div>
     <div class="statline"><span class="meta">${winBadge || esc(flag)}</span><span class="bubble">${status}</span></div>
     <div class="card-groups">${cards}</div>
     <div class="bubble">${esc(line)}</div>
@@ -142,7 +170,7 @@ function seatHtml(player, state) {
 }
 
 function unseenHtml(state) {
-  const counts = unseenCounts(state, 0);
+  const counts = unseenCounts(state, me(state));
   return DECK_SPEC.slice().reverse().map(({ value }) => {
     const count = counts[value] ?? 0;
     return `<div class="${value < 0 ? "neg" : ""}"><b>${formatValue(value)}</b><span>${count}</span></div>`;
@@ -175,21 +203,28 @@ function recapHtml(state) {
 }
 
 function actionsHtml(state) {
-  const you = state.players[0];
-  const yourTurn = state.turn === 0 && !you.eliminated;
+  const seat = me(state);
+  const you = state.players[seat];
+  const yourTurn = state.turn === seat && !you.eliminated;
   if (state.phase === "over") {
-    return `<button class="btn primary" data-act="again">Play again</button>`;
+    if (!online) return `<button class="btn primary" data-act="again">Play again</button>`;
+    if (online.you?.host) return `<button class="btn primary" data-act="again">Play again</button>`;
+    return `<button class="btn" disabled>Waiting for the host</button>`;
   }
-  if (state.phase === "showdown") return `<button class="btn primary" data-act="next">Next round</button>`;
+  if (state.phase === "showdown") {
+    if (online) return `<button class="btn" disabled>Next round in ${countdownHtml()}</button>`;
+    return `<button class="btn primary" data-act="next">Next round</button>`;
+  }
   if (!yourTurn) return `<button class="btn" disabled>Waiting</button>`;
-  if (state.phase === "reveal") return `<span class="coach">Click one of your cards.</span>`;
+  const clock = online ? `<span class="coach">Time left ${countdownHtml()}</span>` : "";
+  if (state.phase === "reveal") return `<span class="coach">Click one of your cards.</span>${clock}`;
   if (state.phase === "hit") {
     return `<div class="action-row">
       <button class="btn primary" data-act="hit">Hit</button>
       <button class="btn" data-act="stay">Stay</button>
-    </div><span class="coach">H hit · S stay</span>`;
+    </div><span class="coach">H hit · S stay</span>${clock}`;
   }
-  const info = bettingInfo(state, 0);
+  const info = bettingInfo(state, seat);
   const callLabel = info.toCall === 0 ? "Check" : `Call ${info.toCall}`;
   const raises = [];
   if (info.maxBump >= 1) raises.push(`<button class="btn" data-act="raise" data-amount="1">+1</button>`);
@@ -199,13 +234,27 @@ function actionsHtml(state) {
       <button class="btn danger" data-act="fold">Fold</button>
       <button class="btn primary" data-act="call">${callLabel}</button>
       ${raises.join("")}
-    </div><span class="coach">F fold · C ${info.toCall === 0 ? "check" : "call"} · R +1</span>`;
+    </div><span class="coach">F fold · C ${info.toCall === 0 ? "check" : "call"} · R +1</span>${clock}`;
+}
+
+function topActionsHtml() {
+  if (online) {
+    return `<span class="room-chip">Room <b>${esc(online.code)}</b></span>
+        <button class="btn tiny" data-act="copy-link">Invite link</button>
+        <button class="btn tiny" data-act="rules">Rules</button>
+        <button class="btn tiny" data-act="leave">Leave table</button>`;
+  }
+  return `<button class="btn tiny ${ui.delay > 400 ? "on" : ""}" data-act="speed" data-delay="680">Watch</button>
+        <button class="btn tiny ${ui.delay <= 400 ? "on" : ""}" data-act="speed" data-delay="200">Quick</button>
+        <button class="btn tiny" data-act="rules">Rules</button>
+        <button class="btn tiny" data-act="again">New game</button>`;
 }
 
 function gameHtml(state) {
-  const you = state.players[0];
+  const seat = me(state);
+  const you = state.players[seat];
   const yourSum = you.cards.length ? handSum(you.cards) : null;
-  const yourTurn = state.turn === 0 && !you.eliminated && state.phase !== "showdown" && state.phase !== "over";
+  const yourTurn = state.turn === seat && !you.eliminated && state.phase !== "showdown" && state.phase !== "over";
   const interactive = state.phase === "reveal" && yourTurn;
   const openCards = you.cards.filter((card) => card.faceUp);
   const holeCards = you.cards.filter((card) => !card.faceUp);
@@ -225,10 +274,13 @@ function gameHtml(state) {
         </div>` : ""}
       </div>`
     : `<span class="coach">No cards this round.</span>`;
-  const opponents = state.players.filter((player) => !player.isHuman).map((player) => seatHtml(player, state)).join("");
+  const count = state.players.length;
+  const opponents = Array.from({ length: count - 1 }, (_, step) => state.players[(seat + step + 1) % count])
+    .map((player) => seatHtml(player, state))
+    .join("");
   const log = state.log.slice(-18).map((entry) => `<li><span class="rn">R${entry.round}</span> ${esc(entry.msg)}</li>`).join("");
   const showingAward = state.phase === "showdown" || state.phase === "over";
-  const youWon = showingAward && state.result?.seats?.includes(0);
+  const youWon = showingAward && state.result?.seats?.includes(seat);
   const youBust = state.phase === "showdown" && you.inHand && handSum(you.cards) > state.limit;
   const limitNote = state.phase === "bet1" || state.phase === "bet2"
     ? `Cap ${state.cap} · to match ${state.currentBet}`
@@ -242,13 +294,9 @@ function gameHtml(state) {
         <h1>Hit <span>or</span> Stay</h1>
         <p class="tag">Round ${state.round} · closest to the limit takes the pot</p>
       </div>
-      <div class="top-actions">
-        <button class="btn tiny ${ui.delay > 400 ? "on" : ""}" data-act="speed" data-delay="680">Watch</button>
-        <button class="btn tiny ${ui.delay <= 400 ? "on" : ""}" data-act="speed" data-delay="200">Quick</button>
-        <button class="btn tiny" data-act="rules">Rules</button>
-        <button class="btn tiny" data-act="again">New game</button>
-      </div>
+      <div class="top-actions">${topActionsHtml()}</div>
     </header>
+    ${connectionHtml()}
     <div class="arena">
       <section class="felt">
         <div class="opp-grid">${opponents}</div>
@@ -272,15 +320,15 @@ function gameHtml(state) {
         </section>
       </aside>
     </div>
-    <section class="dock ${yourTurn ? "turn" : ""} ${youWon ? "winner" : ""}" data-seat="0"${youBust ? " data-bust" : ""}>
+    <section class="dock ${yourTurn ? "turn" : ""} ${youWon ? "winner" : ""}" data-seat="${seat}"${youBust ? " data-bust" : ""}>
       ${champion}
       <div class="dock-grid">
         <div class="you-id">
         <div class="avatar avatar-lg">${avatarMarkup(you.avatar)}</div>
         <div class="you-total">
-          <span>${youWon ? `<span class="win-badge">${state.result.seats.length > 1 ? "Split Pot" : "Winner"}</span> ` : ""}${esc(you.name)} · <span class="chips" data-chips-seat="0">Chips: <b>${you.chips}</b></span></span>
+          <span>${youWon ? `<span class="win-badge">${state.result.seats.length > 1 ? "Split Pot" : "Winner"}</span> ` : ""}${esc(you.name)} · <span class="chips" data-chips-seat="${seat}">Chips: <b>${you.chips}</b></span></span>
           <strong class="${yourSum === null ? "" : sumClass(yourSum, state.limit)}">${yourSum === null ? "—" : yourSum}</strong>
-          <span>${you.seat === state.first ? "You act first · " : ""}Your total</span>
+          <span>${seat === state.first ? "You act first · " : ""}Your total</span>
           <span class="chips">Limit: <b>${state.limit}</b></span>
         </div>
         </div>
@@ -299,7 +347,7 @@ function rulesHtml() {
   return `<div class="rules-back" data-act="close-rules">
     <article class="panel rules" data-act="sheet">
       <h2>How the table plays</h2>
-      <p>Five players, or fewer if you set a smaller table. Each starts with the stack you chose. Last stack standing wins.</p>
+      <p>Three to five players. Each starts with the stack the table chose. Last stack standing wins.</p>
       <table><thead><tr><th>Card</th><th>Copies</th></tr></thead><tbody>${rows}</tbody></table>
       <ol class="steps">
         <li>Everyone posts the ante. It starts at 1 and rises by 1 every 10 rounds.</li>
@@ -307,6 +355,7 @@ function rulesHtml() {
         <li>Bet, then hit or stay, then bet again. A hit is dealt face up. You may hit more than once. −1 lowers your total.</li>
         <li>Busts lose. Closest to the limit wins. The same total goes to whoever has more cards. If that is tied too, or everyone busts, the pot splits. An odd chip goes to the tied player nearest first-to-act.</li>
         <li>A betting round cannot go above the shortest stack still in the match. Folded players still count toward that cap.</li>
+        <li>Online, each turn has a 30 second clock. If it runs out the table reveals a card, checks or folds, or stays for you.</li>
       </ol>
       <p class="fine">Piece bonuses from the show are left out. If everyone else folds, the last player takes the pot without showing. This is a personal demo and is not affiliated with the show.</p>
       <button class="btn" data-act="close-rules">Close</button>
@@ -342,6 +391,21 @@ function studioHtml() {
     </div>`;
 }
 
+function roomListHtml() {
+  if (ui.roomsError) return `<p class="coach">${esc(ui.roomsError)}</p>`;
+  if (!ui.rooms) return `<p class="coach">Looking for tables…</p>`;
+  if (ui.rooms.length === 0) return `<p class="coach">No open tables right now. Create one and it shows up here.</p>`;
+  return ui.rooms.map((room) => `<div class="room-row">
+      <span class="avatar">${avatarMarkup(room.avatar)}</span>
+      <span class="room-info"><b>${esc(room.host)}'s table</b><small>${room.players} of ${room.seats} seated · ${room.stack} chips</small></span>
+      <button class="btn tiny" data-act="join-room" data-code="${esc(room.code)}">Join</button>
+    </div>`).join("");
+}
+
+function noticeHtml() {
+  return ui.notice ? `<div class="notice" role="status">${esc(ui.notice)}</div>` : "";
+}
+
 function menuHtml() {
   const counts = [3, 4, 5].map((count) => `<button class="btn ${ui.count === count ? "on" : ""}" data-act="count" data-count="${count}">${count} players</button>`).join("");
   const stacks = [12, 30].map((stack) => `<button class="btn ${ui.stack === stack ? "on" : ""}" data-act="stack" data-stack="${stack}">${stack === 30 ? "30 chips, match rules" : "12 chips, quicker"}</button>`).join("");
@@ -349,10 +413,11 @@ function menuHtml() {
       <div class="brand">
         <div class="eyebrow">BlackPoker</div>
         <h1>Hit <span>or</span> Stay</h1>
-        <p class="tag">A browser table. Closest to the limit takes the pot.</p>
+        <p class="tag">Closest to the limit takes the pot.</p>
       </div>
       <div class="top-actions"><button class="btn" data-act="rules">Rules</button></div>
     </header>
+    ${noticeHtml()}
     <div class="menu">
       <section class="panel">
         <h2>Take a seat</h2>
@@ -361,11 +426,95 @@ function menuHtml() {
         <input id="pname" type="text" maxlength="18" value="${esc(ui.name)}" />
         <div class="choices" style="margin-top:16px">${counts}</div>
         <div class="choices">${stacks}</div>
-        <button class="btn primary" data-act="start">Deal the first hand</button>
+        <div class="choices">
+          <button class="btn primary" data-act="start">Play against bots</button>
+          <button class="btn" data-act="create-room" data-public="0" ${ui.busy ? "disabled" : ""}>Create private room</button>
+          <button class="btn" data-act="create-room" data-public="1" ${ui.busy ? "disabled" : ""}>Create public table</button>
+        </div>
+        <p class="fine">Rooms use the player count and chips above. Seats nobody takes are filled with bots when the host starts.</p>
       </section>
       <section class="panel">
         <h2>Your look</h2>
         <p class="lede">Everyone starts plain. Build a look, or pick one of four generated portraits. Items sit on top of the base, so the same face can wear something new later.</p>
+        ${studioHtml()}
+      </section>
+      <section class="panel wide">
+        <h2>Play online</h2>
+        <div class="online-grid">
+          <div>
+            <label class="field" for="jcode">Join with a code</label>
+            <div class="join-row">
+              <input id="jcode" type="text" maxlength="5" autocomplete="off" spellcheck="false" placeholder="ABCDE" value="${esc(ui.joinCode)}" />
+              <button class="btn primary" data-act="join-code">Join</button>
+            </div>
+          </div>
+          <div>
+            <div class="list-head"><span class="field">Open tables</span><button class="btn tiny" data-act="refresh-rooms">Refresh</button></div>
+            <div id="room-list" class="room-list">${roomListHtml()}</div>
+          </div>
+        </div>
+      </section>
+    </div>
+    ${ui.rules ? rulesHtml() : ""}`;
+}
+
+function connectionHtml() {
+  if (!online || online.status === "open") return "";
+  const text = online.status === "connecting" ? "Connecting to the table…" : "Connection lost. Reconnecting…";
+  return `<div class="notice" role="status">${text}</div>`;
+}
+
+function roomHtml() {
+  const room = online.room;
+  const host = online.you?.host;
+  const header = `<header class="top">
+      <div class="brand">
+        <div class="eyebrow">BlackPoker</div>
+        <h1>Hit <span>or</span> Stay</h1>
+        <p class="tag">Waiting room</p>
+      </div>
+      <div class="top-actions">
+        <button class="btn tiny" data-act="rules">Rules</button>
+        <button class="btn tiny" data-act="leave">Leave</button>
+      </div>
+    </header>`;
+  if (!room) return `${header}${connectionHtml()}`;
+  const seats = room.members.map((member) => `<div class="room-seat">
+      <span class="avatar">${avatarMarkup(member.avatar)}</span>
+      <span class="room-info"><b>${esc(member.name)}${member.you ? " (you)" : ""}</b><small>${member.host ? "Host" : "Player"}${member.connected ? "" : " · away"}</small></span>
+    </div>`);
+  for (let seat = room.members.length; seat < room.seats; seat += 1) {
+    seats.push(`<div class="room-seat open"><span class="avatar"></span><span class="room-info"><b>Open seat</b><small>A bot sits here if nobody joins</small></span></div>`);
+  }
+  const bots = Math.max(0, room.seats - room.members.length);
+  const hostName = room.members.find((member) => member.host)?.name ?? "the host";
+  const controls = host
+    ? `<span class="field">Table size</span>
+      <div class="choices">${[3, 4, 5].map((count) => `<button class="btn tiny ${room.seats === count ? "on" : ""}" data-act="room-seats" data-count="${count}" ${count < room.members.length ? "disabled" : ""}>${count} seats</button>`).join("")}</div>
+      <span class="field">Chips</span>
+      <div class="choices">${[12, 30].map((stack) => `<button class="btn tiny ${room.stack === stack ? "on" : ""}" data-act="room-stack" data-stack="${stack}">${stack} chips</button>`).join("")}</div>
+      <span class="field">Who can join</span>
+      <div class="choices">
+        <button class="btn tiny ${room.public ? "" : "on"}" data-act="room-public" data-public="0">Invite only</button>
+        <button class="btn tiny ${room.public ? "on" : ""}" data-act="room-public" data-public="1">Listed in the lobby</button>
+      </div>
+      <button class="btn primary" data-act="room-start">${bots ? `Start with ${bots} bot${bots > 1 ? "s" : ""}` : "Start the game"}</button>`
+    : `<p class="coach">Waiting for ${esc(hostName)} to start. ${room.stack} chips, ${room.seats} seats.</p>`;
+  return `${header}
+    ${connectionHtml()}
+    ${noticeHtml()}
+    <div class="menu">
+      <section class="panel">
+        <span class="field">Room code</span>
+        <div class="room-code">${esc(room.code)}</div>
+        <p class="lede">${room.public ? "Listed in the lobby, so anyone can join." : "Invite only. Share the code or the link."}</p>
+        <div class="choices"><button class="btn tiny" data-act="copy-link">Copy invite link</button></div>
+        <div class="room-seats">${seats.join("")}</div>
+        ${controls}
+      </section>
+      <section class="panel">
+        <h2>Your look</h2>
+        <p class="lede">Changes show up for everyone in the room.</p>
         ${studioHtml()}
       </section>
     </div>
@@ -373,16 +522,21 @@ function menuHtml() {
 }
 
 function pace() {
+  if (online) return 1;
   return ui.delay <= 400 ? 0.55 : 1;
 }
 
 function render() {
-  fx = plan(match, pace());
-  app.innerHTML = `<div class="shell">${match ? gameHtml(match) : menuHtml()}</div>`;
+  const state = current();
+  fx = plan(state, pace());
+  let html;
+  if (online) html = state ? gameHtml(state) : roomHtml();
+  else html = match ? gameHtml(match) : menuHtml();
+  app.innerHTML = `<div class="shell">${html}</div>`;
   const log = app.querySelector(".log");
   if (log) log.scrollTop = log.scrollHeight;
-  if (match) play(app, fx, pace());
-  remember(match);
+  if (state) play(app, fx, pace());
+  remember(state);
 }
 
 function pump() {
@@ -405,14 +559,22 @@ function pump() {
   }, ui.delay + fx.busy);
 }
 
+function cleanName() {
+  const name = (ui.name || "").trim().slice(0, 18) || "You";
+  ui.name = name;
+  localStorage.setItem(NAME_KEY, name);
+  return name;
+}
+
 function startMatch() {
   clearTimeout(timer);
   token += 1;
   ui.rules = false;
-  const name = (ui.name || "").trim().slice(0, 18) || "You";
-  ui.name = name;
+  ui.notice = "";
+  const name = cleanName();
   const names = [name, ...BOTS.slice(0, ui.count - 1)];
   match = createMatch({ names, stack: ui.stack });
+  match.you = 0;
   match.players.forEach((player, index) => {
     player.avatar = index === 0 ? sanitizeAvatar(ui.avatar) : plainAvatar();
   });
@@ -422,17 +584,18 @@ function startMatch() {
 }
 
 function onAct(action) {
+  if (online) {
+    if (action.type !== "next") online.conn.send({ type: "act", action });
+    return;
+  }
   if (!match) return;
   if (action.type === "next") {
     if (match.phase !== "showdown") return;
-  } else if (match.phase === "over") return;
-  else if (match.turn !== 0 || match.players[0].eliminated && action.type !== "next") {
-    if (!(action.type === "next" && match.phase === "showdown")) return;
-  }
+  } else if (match.phase === "over" || match.turn !== 0) return;
   const stamp = ++token;
   clearTimeout(timer);
   try {
-    apply(match, action.type === "next" ? 0 : 0, action);
+    apply(match, 0, action);
     if (stamp === token) pump();
   } catch (error) {
     console.error(error);
@@ -440,13 +603,149 @@ function onAct(action) {
   }
 }
 
+function setRoomParam(code) {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set("room", code);
+  else url.searchParams.delete("room");
+  history.replaceState(null, "", url);
+}
+
+function toast(message) {
+  let el = document.querySelector(".toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "toast";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function helloPayload() {
+  return { name: cleanName(), avatar: sanitizeAvatar(ui.avatar) };
+}
+
+function enterRoom(code) {
+  leaveRoom();
+  clearTimeout(timer);
+  token += 1;
+  match = null;
+  ui.notice = "";
+  ui.rules = false;
+  const session = { code, room: null, you: null, view: null, status: "connecting", deadlineAt: 0, conn: null };
+  online = session;
+  session.conn = joinRoom(code, helloPayload, (event) => {
+    if (online !== session) return;
+    if (event.type === "status") {
+      if (session.status !== event.status) {
+        session.status = event.status;
+        render();
+      }
+      return;
+    }
+    if (event.type === "error") {
+      if (event.fatal) {
+        leaveRoom();
+        ui.notice = event.message;
+        render();
+        refreshRooms();
+      } else toast(event.message);
+      return;
+    }
+    if (event.type === "state") {
+      session.room = event.room;
+      session.you = event.you;
+      session.view = event.view;
+      session.deadlineAt = event.room.deadlineIn ? Date.now() + event.room.deadlineIn : 0;
+      render();
+    }
+  });
+  setRoomParam(code);
+  render();
+}
+
+function leaveRoom() {
+  if (!online) return;
+  online.conn?.close();
+  online = null;
+  setRoomParam(null);
+}
+
+async function refreshRooms() {
+  if (online || match) return;
+  try {
+    ui.rooms = await listRooms();
+    ui.roomsError = "";
+  } catch {
+    ui.roomsError = "Could not reach the lobby. Online play needs the hosted site or wrangler dev.";
+  }
+  const list = document.querySelector("#room-list");
+  if (list && !online && !match) list.innerHTML = roomListHtml();
+}
+
+async function newRoom(isPublic) {
+  if (ui.busy) return;
+  cleanName();
+  saveAvatar();
+  ui.busy = true;
+  ui.notice = "";
+  render();
+  try {
+    const code = await createRoom({ public: isPublic, seats: ui.count, stack: ui.stack });
+    ui.busy = false;
+    enterRoom(code);
+  } catch (error) {
+    ui.busy = false;
+    ui.notice = error.message;
+    render();
+  }
+}
+
+function joinCode(value) {
+  const code = cleanCode(value);
+  if (code.length !== 5) {
+    ui.notice = "Room codes are five letters or numbers.";
+    render();
+    return;
+  }
+  cleanName();
+  saveAvatar();
+  enterRoom(code);
+}
+
+function copyInvite() {
+  if (!online) return;
+  const link = `${location.origin}/?room=${online.code}`;
+  navigator.clipboard?.writeText(link).then(
+    () => toast("Invite link copied."),
+    () => toast(link),
+  );
+}
+
+function lookChanged() {
+  saveAvatar();
+  if (online?.room?.status === "waiting") online.conn.send({ type: "hello", id: playerId(), ...helloPayload() });
+  render();
+}
+
 app.addEventListener("input", (event) => {
   if (event.target.id === "pname") ui.name = event.target.value;
+  if (event.target.id === "jcode") {
+    ui.joinCode = cleanCode(event.target.value);
+    if (event.target.value !== ui.joinCode) event.target.value = ui.joinCode;
+  }
+});
+
+app.addEventListener("keydown", (event) => {
+  if (event.target.id === "jcode" && event.key === "Enter") joinCode(event.target.value);
 });
 
 app.addEventListener("click", (event) => {
   const target = event.target.closest("[data-act]");
-  if (!target) return;
+  if (!target || target.disabled) return;
   const act = target.dataset.act;
   if (act === "sheet") {
     event.stopPropagation();
@@ -485,26 +784,68 @@ app.addEventListener("click", (event) => {
       ui.gallery = [0, 1, 2, 3].map(() => randomAvatar());
       ui.avatar = sanitizeAvatar(ui.gallery[0]);
     }
-    saveAvatar();
-    render();
+    lookChanged();
     return;
   }
   if (act === "look-gallery") {
     const look = ui.gallery[Number(target.dataset.index)];
     if (look) ui.avatar = sanitizeAvatar(look);
-    saveAvatar();
-    render();
+    lookChanged();
     return;
   }
   if (act === "look-slot") {
     ui.lookMode = "custom";
     ui.avatar = sanitizeAvatar({ ...ui.avatar, [target.dataset.slot]: target.dataset.id });
+    lookChanged();
+    return;
+  }
+  if (act === "create-room") {
+    newRoom(target.dataset.public === "1");
+    return;
+  }
+  if (act === "join-code") {
+    joinCode(app.querySelector("#jcode")?.value ?? ui.joinCode);
+    return;
+  }
+  if (act === "join-room") {
+    cleanName();
     saveAvatar();
+    enterRoom(cleanCode(target.dataset.code));
+    return;
+  }
+  if (act === "refresh-rooms") {
+    refreshRooms();
+    return;
+  }
+  if (act === "copy-link") {
+    copyInvite();
+    return;
+  }
+  if (act === "leave") {
+    leaveRoom();
     render();
+    refreshRooms();
+    return;
+  }
+  if (act === "room-seats") {
+    online?.conn.send({ type: "settings", seats: Number(target.dataset.count) });
+    return;
+  }
+  if (act === "room-stack") {
+    online?.conn.send({ type: "settings", stack: Number(target.dataset.stack) });
+    return;
+  }
+  if (act === "room-public") {
+    online?.conn.send({ type: "settings", public: target.dataset.public === "1" });
+    return;
+  }
+  if (act === "room-start") {
+    online?.conn.send({ type: "start" });
     return;
   }
   if (act === "start" || act === "again") {
-    startMatch();
+    if (online) online.conn.send({ type: "start" });
+    else startMatch();
     return;
   }
   if (act === "reveal") onAct({ type: "reveal", cardId: Number(target.dataset.id) });
@@ -513,7 +854,8 @@ app.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (!match || event.metaKey || event.ctrlKey || event.altKey) return;
+  const state = current();
+  if (!state || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target.matches("input, textarea")) return;
   const key = event.key.toLowerCase();
   if (key === "escape" && ui.rules) {
@@ -521,18 +863,26 @@ document.addEventListener("keydown", (event) => {
     render();
     return;
   }
-  if (match.phase === "showdown" && (key === "enter" || key === " ")) {
+  if (!online && state.phase === "showdown" && (key === "enter" || key === " ")) {
     event.preventDefault();
     onAct({ type: "next" });
     return;
   }
-  if (match.turn !== 0) return;
-  if (match.phase === "hit" && key === "h") onAct({ type: "hit" });
-  if (match.phase === "hit" && key === "s") onAct({ type: "stay" });
-  if ((match.phase === "bet1" || match.phase === "bet2") && key === "f") onAct({ type: "fold" });
-  if ((match.phase === "bet1" || match.phase === "bet2") && key === "c") onAct({ type: "call" });
-  if ((match.phase === "bet1" || match.phase === "bet2") && key === "r") onAct({ type: "raise", amount: 1 });
+  if (state.turn !== me(state)) return;
+  if (state.phase === "hit" && key === "h") onAct({ type: "hit" });
+  if (state.phase === "hit" && key === "s") onAct({ type: "stay" });
+  if ((state.phase === "bet1" || state.phase === "bet2") && key === "f") onAct({ type: "fold" });
+  if ((state.phase === "bet1" || state.phase === "bet2") && key === "c") onAct({ type: "call" });
+  if ((state.phase === "bet1" || state.phase === "bet2") && key === "r") onAct({ type: "raise", amount: 1 });
 });
+
+setInterval(() => {
+  for (const el of document.querySelectorAll("[data-deadline]")) {
+    el.textContent = `${secondsLeft(Number(el.dataset.deadline))}s`;
+  }
+}, 250);
+
+setInterval(refreshRooms, 6000);
 
 function saveAvatar() {
   localStorage.setItem(LOOK_KEY, JSON.stringify(sanitizeAvatar(ui.avatar)));
@@ -548,5 +898,11 @@ function loadAvatar() {
 
 ui.avatar = loadAvatar();
 ui.lookMode = sameAvatar(ui.avatar, plainAvatar()) ? "plain" : "custom";
+ui.name = localStorage.getItem(NAME_KEY) || ui.name;
 
-render();
+const invited = cleanCode(new URLSearchParams(location.search).get("room"));
+if (invited.length === 5) enterRoom(invited);
+else {
+  render();
+  refreshRooms();
+}

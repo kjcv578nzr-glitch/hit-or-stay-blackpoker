@@ -1,7 +1,22 @@
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hit-or-stay-blackpoker",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-21",
   "assets": {
-    "directory": "./"
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Lobby"] }],
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
   }
 }

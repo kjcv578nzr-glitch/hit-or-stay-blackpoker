@@ -1,65 +1,36 @@
-# Deploy Hit or Stay: BlackPoker (free)
+# Hit or Stay: BlackPoker
 
-This project is a static browser game. Cloudflare **Workers Static Assets** serves the files from this folder (`wrangler.jsonc`).
+Live: https://hit-or-stay-blackpoker.kjcv578nzr.workers.dev
 
-## Test locally (no install)
+## Layout
+
+- `public/` is the website: `index.html`, `styles.css`, `app.js` (UI), `engine.js` (rules), `ai.js` (bots), `avatar.js`, `motion.js`, `net.js` (online client).
+- `worker/index.js` is the multiplayer server. A `Room` Durable Object per table runs `engine.js`, holds the deck and hole cards, and sends each player only what they may see. A `Lobby` Durable Object lists public tables.
+- `sim.js` runs rule checks and 35 simulated matches.
+
+## Run locally
 
 ```powershell
 cd C:\Users\someone\hit-or-stay-blackpoker
-py -m http.server 8765
+npm install
+npm test          # rules check
+npm run dev       # site + multiplayer server on http://127.0.0.1:8787
 ```
 
-Open **http://127.0.0.1:8765/**
+## Deploy
 
-## Option 2 — GitHub + Cloudflare Dashboard
-
-### 1. Put the code on GitHub
-
-If you already created a repo and uploaded files, skip to step 2.
-
-Otherwise:
-
-1. Go to [github.com/new](https://github.com/new)
-2. Name it `hit-or-stay-blackpoker` (no README if you will upload files)
-3. **Add file → Upload files** and upload everything in this folder:
-
-   - `index.html`, `styles.css`, `app.js`, `engine.js`, `ai.js`, `avatar.js`, `motion.js`, `sim.js`
-   - `wrangler.jsonc`, `.assetsignore`, `package.json`, `DEPLOY.md`
-
-4. Commit
-
-Files listed in `.assetsignore` are not published to the live site (for example `sim.js`, `package.json`).
-
-### 2. Import into Cloudflare
-
-1. Sign in at [dash.cloudflare.com](https://dash.cloudflare.com/) (free account)
-2. **Workers & Pages** → **Create**
-3. Choose **Import a repository** (Workers)
-4. Connect GitHub if prompted and select `hit-or-stay-blackpoker`
-5. Build command: leave **empty** (no build step)
-6. **Save and Deploy**
-
-Cloudflare reads `wrangler.jsonc` and deploys the static assets.
-
-### 3. Your live URL
-
-After deploy, Cloudflare shows a URL like:
-
-`https://hit-or-stay-blackpoker.<your-subdomain>.workers.dev`
-
-You can rename the subdomain under the Worker’s **Settings**.
-
-## Optional — CLI deploy (needs Node.js)
-
-1. Install [Node.js LTS](https://nodejs.org/)
-2. In this folder:
+Pushing to `main` on GitHub deploys automatically. Cloudflare runs `npx wrangler deploy`, which reads `wrangler.jsonc`.
 
 ```powershell
-npm install
-npx wrangler login
-npm run deploy
+git add -A
+git commit -m "Describe the change"
+git push
 ```
 
-## Multiplayer (later)
+## Online play
 
-Real-time multiplayer needs a server (for example Cloudflare **Durable Objects** + WebSockets). This deploy is only the single-player demo.
+- Create a private room (share the 5-letter code or the invite link) or a public table (listed under Open tables).
+- The host picks seats (3 to 5), chips, and visibility, then starts. Empty seats are filled with bots.
+- Each turn has a 30 second clock. When it runs out, the server reveals a card, checks or folds, or stays for that player. Disconnected players get 8 seconds.
+- Showdowns advance to the next round after 7 seconds. After the match ends, the host can start a rematch.
+- Players are guests: a name, avatar, and a random id saved in the browser. Reopening the same link rejoins the same seat.

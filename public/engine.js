@@ -217,6 +217,10 @@ export function startRound(state) {
   state.street = 0;
   state.betActions = 0;
   state.deck = shuffle(buildDeck(), state.rng);
+  // Ids are handed out after the shuffle so a hidden card's id says nothing about its value.
+  state.deck.forEach((card, index) => {
+    card.id = state.round * 100 + index + 1;
+  });
   state.limit = 5 + Math.floor(state.rng() * 8);
 
   if (state.round === 1) {

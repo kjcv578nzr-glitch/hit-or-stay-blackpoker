@@ -19,13 +19,14 @@ function snapshot(match) {
   }
   return {
     match,
+    id: match.id,
     round: match.round,
     phase: match.phase,
     chips: match.players.map((player) => player.chips),
     inHand: match.players.map((player) => player.inHand),
     up,
     ids,
-    sum: handSum(match.players[0].cards),
+    sum: handSum(match.players[match.you ?? 0].cards),
   };
 }
 
@@ -33,7 +34,9 @@ function snapshot(match) {
 export function plan(match, pace) {
   const fx = quiet();
   if (!match || reduced.matches) return fx;
-  const base = seen && seen.match === match
+  // Online, every server update is a fresh object, so frames of the same match are matched by id.
+  const same = seen && (seen.match === match || (match.id != null && seen.id === match.id));
+  const base = same
     ? seen
     : {
       round: 0,
@@ -70,7 +73,7 @@ export function plan(match, pace) {
     if (delta) fx.flights.push({ seat, delta });
     if (!newRound && base.inHand[seat] && !player.inHand && !player.eliminated) fx.folds.push(seat);
   });
-  fx.sumPop = !newRound && handSum(match.players[0].cards) !== base.sum;
+  fx.sumPop = !newRound && handSum(match.players[match.you ?? 0].cards) !== base.sum;
   const flightEnd = fx.flights.length ? fx.flightDelay + 900 * pace : 0;
   fx.busy = Math.max(dealEnd, fx.flipEnd, flightEnd, fx.roll ? 720 * pace : 0);
   return fx;
