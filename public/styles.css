@@ -198,6 +198,7 @@ input[type="text"]:focus { border-color: var(--gold); }
 .you-total strong {
   display: block; font-family: "Cormorant Garamond", Georgia, serif; font-size: 52px; line-height: 0.9; font-weight: 600;
 }
+.you-total strong.total-line { white-space: nowrap; font-size: 44px; }
 .you-total strong.bad { color: #f0b2aa; }
 .you-total strong.perfect { color: #f3ddb0; }
 .you-total strong.close { color: #d7eccf; }
@@ -451,7 +452,7 @@ input[type="text"]:focus { border-color: var(--gold); }
   .you-total {
     min-width: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
   }
-  .you-total strong { font-size: 28px; line-height: 1; }
+  .you-total strong, .you-total strong.total-line { font-size: 28px; line-height: 1; }
   .you-total span { font-size: 12px; }
   .dock .hand-groups { gap: 6px; }
   .dock .hand-group { gap: 6px; }

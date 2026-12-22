@@ -337,8 +337,8 @@ function gameHtml(state) {
         <div class="avatar avatar-lg">${avatarMarkup(you.avatar)}</div>
         <div class="you-total">
           <span>${youWon ? `<span class="win-badge">${state.result.seats.length > 1 ? "Split Pot" : "Winner"}</span> ` : ""}${esc(you.name)} · <span class="chips" data-chips-seat="${seat}">Chips: <b>${you.chips}</b></span></span>
-          <strong class="${yourSum === null ? "" : sumClass(yourSum, state.limit)}">${yourSum === null ? "—" : yourSum}</strong>
-          <span>${seat === state.first ? "You act first · " : ""}Your total</span>
+          <strong class="total-line ${yourSum === null ? "" : sumClass(yourSum, state.limit)}">Total: ${yourSum === null ? "—" : yourSum}</strong>
+          ${seat === state.first ? "<span>You act first</span>" : ""}
           <span class="chips">Limit: <b>${state.limit}</b></span>
         </div>
         </div>
