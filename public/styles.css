@@ -400,3 +400,74 @@ input[type="text"]:focus { border-color: var(--gold); }
   .action-row { justify-content: flex-start; }
   h1 { font-size: 34px; }
 }
+
+@media (max-width: 640px) {
+  html, body { overflow-x: hidden; }
+  .shell { width: calc(100% - 16px); padding: 10px 0 18px; }
+  .top { align-items: center; margin-bottom: 8px; gap: 8px; }
+  .eyebrow { font-size: 9px; letter-spacing: 0.2em; }
+  h1 { font-size: 24px; }
+  .tag { display: none; }
+  .top-actions { gap: 4px; }
+  .top-actions .btn.tiny { padding: 5px 8px; font-size: 11px; }
+  .room-chip { padding: 4px 8px; font-size: 10px; }
+
+  .felt {
+    border-width: 5px; border-radius: 18px; padding: 8px; gap: 8px;
+  }
+  .opp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .seat { padding: 7px 8px; border-radius: 12px; min-height: 0; min-width: 0; }
+  .seat-top { gap: 4px; }
+  .who { gap: 5px; }
+  .seat .avatar { width: 24px; height: 24px; }
+  .seat .name { font-size: 12px; }
+  .seat .chips { font-size: 11px; }
+  .seat .statline { gap: 4px; margin-top: 2px; }
+  .seat .meta { font-size: 10px; }
+  .seat .bubble { font-size: 11px; min-height: 14px; }
+  .seat .card-groups { gap: 3px; margin: 4px 0; }
+  .seat .card-group { gap: 4px; }
+  .seat .row-label { width: 28px; font-size: 9px; letter-spacing: 0.04em; }
+  .seat .cards { gap: 3px; min-height: 30px; }
+  .seat .card { width: 24px; height: 34px; border-radius: 4px; }
+  .seat .card .v { font-size: 14px; left: 4px; top: 2px; }
+
+  .plaque { gap: 4px; }
+  .plaque-row { gap: 14px; }
+  .die, .pot { width: 64px; height: 64px; }
+  .die span { font-size: 10px; margin-top: 4px; }
+  .die strong, .pot b { font-size: 24px; }
+  .pot { font-size: 10px; }
+  .capline { font-size: 11px; }
+
+  .dock {
+    position: sticky; bottom: 0; z-index: 20;
+    margin-top: 8px; padding: 10px 12px; border-radius: 16px;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+  }
+  .dock-grid { gap: 8px; }
+  .you-id { gap: 10px; }
+  .dock .avatar-lg { width: 42px; height: 42px; }
+  .you-total {
+    min-width: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  }
+  .you-total strong { font-size: 28px; line-height: 1; }
+  .you-total span { font-size: 12px; }
+  .dock .hand-groups { gap: 6px; }
+  .dock .hand-group { gap: 6px; }
+  .dock .row-label { width: 32px; font-size: 10px; }
+  .dock .hand-row { gap: 6px; min-height: 44px; }
+  .dock .card { width: 40px; height: 56px; border-radius: 6px; }
+  .dock .card .v { font-size: 21px; left: 6px; top: 3px; }
+  .dock .card i { font-size: 8px; right: 4px; bottom: 4px; }
+  .dock .coach { font-size: 12px; margin: 4px 0 0; }
+  .actions { gap: 6px; }
+  .action-row { gap: 6px; }
+  .action-row .btn { padding: 8px 12px; font-size: 13px; flex: 1 1 auto; text-align: center; }
+
+  .panel { padding: 16px; border-radius: 16px; }
+  .room-code { font-size: 40px; }
+  .lb-row { padding: 8px 10px; gap: 8px; }
+  .lb-rank { width: 24px; font-size: 13px; }
+  .lb-score { font-size: 16px; }
+}
