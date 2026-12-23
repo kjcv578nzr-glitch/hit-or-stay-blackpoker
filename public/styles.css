@@ -41,6 +41,10 @@ h1 {
 h1 span { color: var(--gold); }
 .tag { margin: 6px 0 0; color: var(--cream-dim); font-size: 14px; }
 .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.player-count {
+  font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold);
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 10px; white-space: nowrap;
+}
 
 .btn {
   border: 1px solid var(--line); background: #171310; border-radius: 999px;
@@ -418,6 +422,7 @@ input[type="text"]:focus { border-color: var(--gold); }
   .tag { display: none; }
   .top-actions { gap: 4px; }
   .top-actions .btn.tiny { padding: 5px 8px; font-size: 11px; }
+  .player-count { padding: 4px 8px; font-size: 10px; }
   .room-chip { padding: 4px 8px; font-size: 10px; }
 
   .felt {

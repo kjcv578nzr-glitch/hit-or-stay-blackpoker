@@ -19,7 +19,7 @@ import {
   unseenCounts,
 } from "./engine.js";
 import { cardAttrs, plan, play, remember } from "./motion.js";
-import { cleanCode, createRoom, fetchLeaderboard, joinRoom, listRooms, playerId, resetInventory, syncProfile } from "./net.js";
+import { cleanCode, createRoom, fetchLeaderboard, joinRoom, listRooms, pingPresence, playerId, resetInventory, syncProfile } from "./net.js";
 
 const BOTS = ["Vesper", "Rook", "Nyx", "Calder"];
 const app = document.querySelector("#app");
@@ -44,6 +44,7 @@ const ui = {
   boardError: "",
   profile: null,
   bet: 1,
+  online: null,
   busy: false,
 };
 
@@ -474,6 +475,12 @@ function leaderboardHtml() {
   }).join("");
 }
 
+function playerCountHtml() {
+  if (ui.online == null) return "";
+  const label = ui.online === 1 ? "1 player online" : `${ui.online} players online`;
+  return `<span class="player-count" title="People on the site right now">${esc(label)}</span>`;
+}
+
 function noticeHtml() {
   return ui.notice ? `<div class="notice" role="status">${esc(ui.notice)}</div>` : "";
 }
@@ -487,7 +494,10 @@ function menuHtml() {
         <h1>Hit <span>or</span> Stay</h1>
         <p class="tag">Closest to the limit takes the pot.</p>
       </div>
-      <div class="top-actions"><button class="btn" data-act="rules">Rules</button></div>
+      <div class="top-actions">
+        ${playerCountHtml()}
+        <button class="btn" data-act="rules">Rules</button>
+      </div>
     </header>
     ${noticeHtml()}
     <div class="menu">
@@ -1027,6 +1037,25 @@ setInterval(() => {
 }, 250);
 
 setInterval(refreshRooms, 6000);
+
+async function beatPresence() {
+  try {
+    const count = await pingPresence();
+    if (ui.online !== count) {
+      ui.online = count;
+      if (!online && !match) {
+        const chip = document.querySelector(".player-count");
+        if (chip) chip.outerHTML = playerCountHtml();
+        else render();
+      }
+    }
+  } catch {
+    // The count is optional; the menu still works without it.
+  }
+}
+
+beatPresence();
+setInterval(beatPresence, 20_000);
 
 function saveAvatar() {
   localStorage.setItem(LOOK_KEY, JSON.stringify(sanitizeAvatar(ui.avatar)));

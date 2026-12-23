@@ -93,6 +93,17 @@ export default {
       const rooms = await env.LOBBY.getByName("lobby").list();
       return Response.json({ rooms }, { headers: { "Cache-Control": "no-store" } });
     }
+    if (url.pathname === "/api/presence" && request.method === "GET") {
+      const count = await env.LOBBY.getByName("lobby").onlineCount();
+      return Response.json({ count }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (url.pathname === "/api/presence" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const id = cleanPlayerId(body.id);
+      if (!id) return Response.json({ error: "Missing player id." }, { status: 400 });
+      const count = await env.LOBBY.getByName("lobby").touch(id);
+      return Response.json({ count }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (url.pathname === "/api/leaderboard" && request.method === "GET") {
       const id = cleanPlayerId(url.searchParams.get("id"));
       const data = await env.LEADERBOARD.getByName("global").board(id);
@@ -141,7 +152,26 @@ export class Lobby extends DurableObject {
       ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, info TEXT NOT NULL, updated INTEGER NOT NULL)",
       );
+      ctx.storage.sql.exec(
+        "CREATE TABLE IF NOT EXISTS presence (id TEXT PRIMARY KEY, seen INTEGER NOT NULL)",
+      );
     });
+  }
+
+  touch(id) {
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO presence (id, seen) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET seen = excluded.seen",
+      id,
+      now,
+    );
+    return this.onlineCount();
+  }
+
+  onlineCount() {
+    const cutoff = Date.now() - 45_000;
+    this.ctx.storage.sql.exec("DELETE FROM presence WHERE seen < ?", cutoff);
+    return this.ctx.storage.sql.exec("SELECT COUNT(*) AS n FROM presence").toArray()[0]?.n ?? 0;
   }
 
   update(code, info) {

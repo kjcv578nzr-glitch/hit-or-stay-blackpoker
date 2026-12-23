@@ -13,6 +13,16 @@ export function cleanCode(value) {
   return String(value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
 }
 
+export async function pingPresence() {
+  const response = await fetch("/api/presence", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: playerId() }),
+  });
+  if (!response.ok) throw new Error("Could not update player count.");
+  return (await response.json()).count;
+}
+
 export async function listRooms() {
   const response = await fetch("/api/rooms", { cache: "no-store" });
   if (!response.ok) throw new Error("Could not load tables.");
