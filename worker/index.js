@@ -837,7 +837,7 @@ export class Leaderboard extends DurableObject {
   board(id) {
     const current = this.ensureWeek();
     const rows = this.ctx.storage.sql
-      .exec("SELECT id, name, avatar, inventory, score, resets FROM players WHERE week = ? ORDER BY score DESC, inventory DESC, updated ASC LIMIT 20", current.id)
+      .exec("SELECT id, name, avatar, inventory, score, resets FROM players WHERE week = ? ORDER BY score DESC, inventory DESC, updated ASC LIMIT 10", current.id)
       .toArray();
     const top = rows.map((row, index) => ({
       rank: index + 1,
