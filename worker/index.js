@@ -15,6 +15,7 @@ const WAIT_MS = 10 * 60_000;
 const IDLE_MS = 10 * 60_000;
 const LOBBY_TTL_MS = 30 * 60_000;
 const START_CHIPS = 30;
+const ALL_CROWNS = ["crown-gold", "crown-silver", "crown-bronze", "crown-diamond", "crown-emerald"];
 
 function weekInfo(now = Date.now()) {
   const d = new Date(now);
@@ -786,6 +787,12 @@ export class Leaderboard extends DurableObject {
         row.updated,
       )
       .toArray()[0]?.n ?? 0;
+    const unlocks = this.unlocksFor(id);
+    if (row.name.toLowerCase() === "mew") {
+      for (const crown of ALL_CROWNS) {
+        if (!unlocks.includes(crown)) unlocks.push(crown);
+      }
+    }
     return {
       id: row.id,
       name: row.name,
@@ -793,7 +800,7 @@ export class Leaderboard extends DurableObject {
       score: row.score,
       resets: row.resets,
       rank: ahead + 1,
-      unlocks: this.unlocksFor(id),
+      unlocks,
     };
   }
 
