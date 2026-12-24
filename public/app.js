@@ -441,6 +441,13 @@ function rewardLabel(item) {
   }[item] || "";
 }
 
+function formatTally(score) {
+  const value = Number(score) || 0;
+  if (value > 0) return `+${value}`;
+  if (value < 0) return `−${-value}`;
+  return "0";
+}
+
 function profileHtml() {
   const p = ui.profile;
   if (!p) return "";
@@ -449,12 +456,12 @@ function profileHtml() {
     ? `<button class="btn tiny primary" data-act="reset-chips">Reset to 30 chips</button>`
     : "";
   const resetNote = p.inventory < 30
-    ? "Reset puts your inventory back to 30. Your weekly score stays the same."
-    : "You can reset whenever your inventory is under 30. Your weekly score stays the same.";
+    ? "Reset puts your inventory back to 30. Your tally stays the same."
+    : "You can reset whenever your inventory is under 30. Your tally stays the same.";
   return `<div class="profile-bar">
     <div class="profile-stats">
       <span>Inventory: <b>${p.inventory}</b> chips</span>
-      <span>Weekly score: <b>${p.score}</b>${debt}</span>
+      <span>Tally: <b>${formatTally(p.score)}</b>${debt}</span>
       <span>Rank: <b>#${p.rank}</b></span>
     </div>
     ${resetBtn}
@@ -474,7 +481,7 @@ function leaderboardHtml() {
       <span class="avatar">${avatarMarkup(entry.avatar)}</span>
       <span class="room-info"><b>${esc(entry.name)}${entry.you ? " (you)" : ""}</b><small>Inventory: ${entry.inventory}${resets}</small></span>
       ${badge}
-      <span class="lb-score">${entry.score}</span>
+      <span class="lb-score">${formatTally(entry.score)}</span>
     </div>`;
   }).join("");
 }
@@ -533,7 +540,7 @@ function menuHtml() {
             <button class="btn tiny" data-act="refresh-board">Refresh</button>
           </div>
         </div>
-        <p class="fine" style="margin:4px 0 12px">Rewards at week end: 1st Gold · 2nd Silver · 3rd Bronze · 4th–7th Diamond · 8th–10th Emerald Crown.</p>
+        <p class="fine" style="margin:4px 0 12px">Only chips above 30 count toward the tally. Rewards at week end: 1st Gold · 2nd Silver · 3rd Bronze · 4th–7th Diamond · 8th–10th Emerald Crown.</p>
         <div id="lb-list" class="lb-list">${leaderboardHtml()}</div>
       </section>
       <section class="panel wide">
