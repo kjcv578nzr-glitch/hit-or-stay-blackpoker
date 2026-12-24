@@ -448,6 +448,9 @@ function profileHtml() {
   const resetBtn = p.inventory <= 0
     ? `<button class="btn tiny primary" data-act="reset-chips">Reset chips (+30)</button>`
     : "";
+  const resetNote = p.inventory <= 0
+    ? "You are out of chips. Reset to get 30 more. Your weekly score still keeps the chips you lost."
+    : "You can reset only when your inventory hits 0.";
   return `<div class="profile-bar">
     <div class="profile-stats">
       <span>Inventory: <b>${p.inventory}</b> chips</span>
@@ -455,6 +458,7 @@ function profileHtml() {
       <span>Rank: <b>#${p.rank}</b></span>
     </div>
     ${resetBtn}
+    <p class="reset-note">${resetNote}</p>
   </div>`;
 }
 
