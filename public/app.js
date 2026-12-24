@@ -444,13 +444,13 @@ function rewardLabel(item) {
 function profileHtml() {
   const p = ui.profile;
   if (!p) return "";
-  const debt = p.resets > 0 ? ` · ${p.resets} reset${p.resets > 1 ? "s" : ""} (−${p.resets * 30})` : "";
-  const resetBtn = p.inventory <= 0
-    ? `<button class="btn tiny primary" data-act="reset-chips">Reset chips (+30)</button>`
+  const debt = p.resets > 0 ? ` · ${p.resets} reset${p.resets > 1 ? "s" : ""}` : "";
+  const resetBtn = p.inventory < 30
+    ? `<button class="btn tiny primary" data-act="reset-chips">Reset to 30 chips</button>`
     : "";
-  const resetNote = p.inventory <= 0
-    ? "You are out of chips. Reset to get 30 more. Your weekly score still keeps the chips you lost."
-    : "You can reset only when your inventory hits 0.";
+  const resetNote = p.inventory < 30
+    ? "Reset puts your inventory back to 30. Your weekly score stays the same."
+    : "You can reset whenever your inventory is under 30. Your weekly score stays the same.";
   return `<div class="profile-bar">
     <div class="profile-stats">
       <span>Inventory: <b>${p.inventory}</b> chips</span>

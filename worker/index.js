@@ -790,8 +790,8 @@ export class Leaderboard extends DurableObject {
   resetChips(id) {
     const current = this.ensureWeek();
     const row = this.ensurePlayer(id, "Guest", null, current.id);
-    if (row.inventory > 0) {
-      return { error: "You can only reset when you are out of chips." };
+    if (row.inventory >= START_CHIPS) {
+      return { error: "You can only reset when your inventory is under 30." };
     }
     this.ctx.storage.sql.exec(
       "UPDATE players SET inventory = ?, resets = resets + 1, updated = ? WHERE id = ?",
